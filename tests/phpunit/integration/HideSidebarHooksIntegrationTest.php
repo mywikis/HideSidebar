@@ -53,6 +53,63 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
+	 * Whether core's Skin::buildSidebar() appends a "Special pages" item.
+	 *
+	 * MediaWiki 1.44 (only) calls the private Skin::appendSpecialPagesLinkIfAbsent()
+	 * after SidebarBeforeOutput. It adds an 'n-specialpages' navigation item
+	 * when none is present, and calls wfDeprecated(). It is absent in 1.43
+	 * and was removed in 1.45. This is core behaviour the extension cannot
+	 * influence.
+	 *
+	 * @return bool
+	 */
+	private function coreAppendsSpecialPagesLink(): bool {
+		$skinClass = class_exists( 'MediaWiki\\Skin\\Skin' ) ? 'MediaWiki\\Skin\\Skin' : 'Skin';
+
+		// method_exists() also sees private methods.
+		return method_exists( $skinClass, 'appendSpecialPagesLinkIfAbsent' );
+	}
+
+	/**
+	 * Build the sidebar of a fresh skin for the given user.
+	 *
+	 * On MediaWiki 1.44 the deprecation raised by core's own
+	 * appendSpecialPagesLinkIfAbsent() is silenced; the 'n-specialpages'
+	 * item it adds is kept in the result (see coreAppendsSpecialPagesLink()).
+	 * Use stripCoreSpecialPagesItem() to remove it before asserting.
+	 *
+	 * @param \MediaWiki\User\User|\User $user
+	 * @return array
+	 */
+	private function buildSidebarFor( $user ): array {
+		if ( $this->coreAppendsSpecialPagesLink() && method_exists( $this, 'filterDeprecated' ) ) {
+			$this->filterDeprecated( '/appendSpecialPagesLinkIfAbsent/' );
+		}
+
+		return $this->makeSkin( $user )->buildSidebar();
+	}
+
+	/**
+	 * Remove the item core 1.44 adds to the navigation section itself, so
+	 * assertions see only what the extension and the skin produced.
+	 *
+	 * @param array $sidebar
+	 * @return array
+	 */
+	private function stripCoreSpecialPagesItem( array $sidebar ): array {
+		if ( isset( $sidebar['navigation'] ) ) {
+			$sidebar['navigation'] = array_values( array_filter(
+				$sidebar['navigation'],
+				static function ( $item ) {
+					return ( $item['id'] ?? null ) !== 'n-specialpages';
+				}
+			) );
+		}
+
+		return $sidebar;
+	}
+
+	/**
 	 * @param string $ip
 	 * @return \MediaWiki\User\User|\User
 	 */
@@ -155,7 +212,8 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * extension.json sets $wgEnableSidebarCache to false.
+	 * The sidebar cache is off: extension.json sets $wgEnableSidebarCache to
+	 * false, which is also core's default.
 	 *
 	 * @coversNothing
 	 */
@@ -366,9 +424,7 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	 * @covers ::efHideSidebar
 	 */
 	public function testBuildSidebarForAnonymousUserHasOnlyLoginLink(): void {
-		$skin = $this->makeSkin( $this->makeAnonUser() );
-
-		$sidebar = $skin->buildSidebar();
+		$sidebar = $this->stripCoreSpecialPagesItem( $this->buildSidebarFor( $this->makeAnonUser() ) );
 
 		$this->assertSame( $this->getExpectedAnonSidebar()['navigation'], $sidebar['navigation'] );
 		$this->assertSame(
@@ -379,14 +435,32 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
+	 * Document the MediaWiki 1.44 core behaviour: after SidebarBeforeOutput,
+	 * core appends its own "Special pages" item to the navigation section.
+	 * The extension's login link is still there, ahead of it.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testAnonymousSidebarOnCoreThatAppendsSpecialPagesLink(): void {
+		if ( !$this->coreAppendsSpecialPagesLink() ) {
+			$this->markTestSkipped( 'Only MediaWiki 1.44 appends a Special pages item after the hook' );
+		}
+
+		$sidebar = $this->buildSidebarFor( $this->makeAnonUser() );
+
+		$this->assertSame(
+			[ 'n-login', 'n-specialpages' ],
+			array_column( $sidebar['navigation'], 'id' )
+		);
+	}
+
+	/**
 	 * A real skin must build its normal sidebar for registered users.
 	 *
 	 * @covers ::efHideSidebar
 	 */
 	public function testBuildSidebarForRegisteredUserIsNotHidden(): void {
-		$skin = $this->makeSkin( $this->makeRegisteredUser() );
-
-		$sidebar = $skin->buildSidebar();
+		$sidebar = $this->buildSidebarFor( $this->makeRegisteredUser() );
 
 		$ids = array_column( $sidebar['navigation'] ?? [], 'id' );
 		$this->assertNotContains( 'n-login', $ids, 'Registered users must not get the login link' );
@@ -394,18 +468,41 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * With sidebar caching off, the sidebar built for one audience must not
-	 * leak to the other on the same wiki.
+	 * With the sidebar cache on, a sidebar built for one audience must not
+	 * leak to the other. SidebarBeforeOutput runs after core's cache lookup,
+	 * so the cached (full) sidebar is filtered again on every build.
 	 *
 	 * @covers ::efHideSidebar
 	 */
-	public function testSidebarsForDifferentUsersDoNotLeak(): void {
-		$registeredSidebar = $this->makeSkin( $this->makeRegisteredUser() )->buildSidebar();
-		$anonSidebar = $this->makeSkin( $this->makeAnonUser() )->buildSidebar();
-		$registeredAgain = $this->makeSkin( $this->makeRegisteredUser() )->buildSidebar();
+	public function testSidebarsForDifferentUsersDoNotLeakWithSidebarCacheEnabled(): void {
+		$wanClass = class_exists( 'Wikimedia\\ObjectCache\\WANObjectCache' )
+			? 'Wikimedia\\ObjectCache\\WANObjectCache' : 'WANObjectCache';
+		$hashClass = class_exists( 'Wikimedia\\ObjectCache\\HashBagOStuff' )
+			? 'Wikimedia\\ObjectCache\\HashBagOStuff' : 'HashBagOStuff';
+
+		$this->overrideConfigValues( [ 'EnableSidebarCache' => true ] );
+		$this->setService( 'MainWANObjectCache', new $wanClass( [ 'cache' => new $hashClass() ] ) );
+
+		// Registered first, so the full sidebar is what gets cached.
+		$registeredSidebar = $this->stripCoreSpecialPagesItem(
+			$this->buildSidebarFor( $this->makeRegisteredUser() )
+		);
+		$anonSidebar = $this->stripCoreSpecialPagesItem( $this->buildSidebarFor( $this->makeAnonUser() ) );
+		$registeredAgain = $this->stripCoreSpecialPagesItem(
+			$this->buildSidebarFor( $this->makeRegisteredUser() )
+		);
 
 		$this->assertSame( $this->getExpectedAnonSidebar()['navigation'], $anonSidebar['navigation'] );
+		$this->assertSame(
+			[ 'navigation' ],
+			array_keys( array_filter( $anonSidebar ) ),
+			'No other sidebar section may have content for anonymous users'
+		);
+		$this->assertContains(
+			'n-mainpage-description',
+			array_column( $registeredSidebar['navigation'], 'id' ),
+			'Registered users must keep the full navigation'
+		);
 		$this->assertSame( $registeredSidebar, $registeredAgain );
-		$this->assertNotSame( $registeredSidebar['navigation'], $anonSidebar['navigation'] );
 	}
 }

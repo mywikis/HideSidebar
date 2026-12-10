@@ -37,18 +37,18 @@ class ExtensionJsonTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 'HideSidebar', $manifest['name'] );
 		$this->assertArrayHasKey( 'manifest_version', $manifest );
 		$this->assertArrayHasKey( 'license-name', $manifest );
-		$this->assertMatchesRegularExpression(
-			'/^\d+\.\d+\.\d+$/',
-			$manifest['version'] ?? '',
+		$this->assertSame(
+			1,
+			preg_match( '/^\d+\.\d+\.\d+$/', $manifest['version'] ?? '' ),
 			'version must be a MAJOR.MINOR.PATCH string'
 		);
 	}
 
 	/**
-	 * The extension works by handling SidebarBeforeOutput, which runs every
-	 * time the sidebar is output. SkinBuildSidebar, which it used to handle,
-	 * runs before the sidebar cache, so its changes can be served to the
-	 * wrong audience when $wgEnableSidebarCache is on.
+	 * The extension works by handling SidebarBeforeOutput, which Skin::buildSidebar()
+	 * runs after the sidebar cache lookup, so it applies on every request.
+	 * SkinBuildSidebar, which it used to handle, runs inside the cached
+	 * callback, so its changes would be cached together with the sidebar.
 	 */
 	public function testSidebarBeforeOutputHookIsRegistered(): void {
 		$manifest = $this->getManifest();
@@ -74,9 +74,12 @@ class ExtensionJsonTest extends MediaWikiUnitTestCase {
 		foreach ( $manifest['AutoloadClasses'] as $class => $path ) {
 			$file = self::EXTENSION_DIR . '/' . $path;
 			$this->assertFileExists( $file, "Autoload file for $class must exist" );
-			$this->assertMatchesRegularExpression(
-				'/^\s*class\s+' . preg_quote( $class, '/' ) . '\b/m',
-				file_get_contents( $file ),
+			$this->assertSame(
+				1,
+				preg_match(
+					'/^\s*class\s+' . preg_quote( $class, '/' ) . '\b/m',
+					file_get_contents( $file )
+				),
 				"$path must declare class $class"
 			);
 		}
@@ -107,14 +110,16 @@ class ExtensionJsonTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * Sidebar caching must stay off: a cached sidebar built for a logged-in
-	 * user could otherwise be served to anonymous users, or the other way
-	 * round.
+	 * The manifest keeps sidebar caching off as a defensive default. This
+	 * matches core's default; it is not needed for correctness, because
+	 * SidebarBeforeOutput runs after the cache lookup. The value must be a
+	 * plain bool: with manifest_version 1, config values are passed through
+	 * verbatim, so the v2 form { "value": false } would set an array.
 	 */
 	public function testSidebarCacheIsDisabledByDefault(): void {
 		$manifest = $this->getManifest();
 
 		$this->assertArrayHasKey( 'EnableSidebarCache', $manifest['config'] );
-		$this->assertFalse( $manifest['config']['EnableSidebarCache']['value'] );
+		$this->assertSame( false, $manifest['config']['EnableSidebarCache'] );
 	}
 }

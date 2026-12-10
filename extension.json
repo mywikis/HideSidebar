@@ -8,9 +8,7 @@
   "type": "other",
   "manifest_version": 1,
   "config": {
-    "EnableSidebarCache": {
-      "value": false
-    }
+    "EnableSidebarCache": false
   },
   "Hooks": {
     "SidebarBeforeOutput": "HideSidebarHooks::efHideSidebar"

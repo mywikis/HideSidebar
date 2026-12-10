@@ -2,7 +2,7 @@
 <ruleset name="HideSidebar">
 	<description>MediaWiki coding standards for the HideSidebar extension</description>
 
-	<rule ref="MediaWiki">
+	<rule ref="../../vendor/mediawiki/mediawiki-codesniffer/MediaWiki">
 		<exclude name="MediaWiki.Commenting.FunctionComment.MissingDocumentationPublic" />
 	</rule>
 
