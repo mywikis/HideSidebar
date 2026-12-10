@@ -3,14 +3,12 @@
   "author": "Jlerner, MyWikis LLC",
   "url": "https://github.com/mywikis/HideSidebar",
   "description": "Hides sidebar from anonymous users",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "license-name": "GPL-2.0",
   "type": "other",
   "manifest_version": 1,
   "config": {
-    "EnableSidebarCache": {
-      "value": false
-    }
+    "EnableSidebarCache": false
   },
   "Hooks": {
     "SidebarBeforeOutput": "HideSidebarHooks::efHideSidebar"
