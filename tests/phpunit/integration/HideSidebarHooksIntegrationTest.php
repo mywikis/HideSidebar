@@ -12,8 +12,8 @@ use ReflectionMethod;
  * These tests run under the real MediaWiki service container and exercise
  * what the unit tests cannot reach:
  *
- * - Registration: the extension is loaded, its hook handler is registered
- *   with the HookContainer, and its config default is applied.
+ * - Registration: the extension is loaded and its hook handler is registered
+ *   with the HookContainer.
  * - The anonymous-user path, which builds a real Special:UserLogin URL
  *   through the SpecialPageFactory service.
  * - End-to-end behaviour: a real skin's buildSidebar() output for anonymous
@@ -209,16 +209,6 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 				$hookContainer->getHandlerDescriptions( 'SidebarBeforeOutput' )
 			);
 		}
-	}
-
-	/**
-	 * The sidebar cache is off: extension.json sets $wgEnableSidebarCache to
-	 * false, which is also core's default.
-	 *
-	 * @coversNothing
-	 */
-	public function testSidebarCacheIsDisabled(): void {
-		$this->assertFalse( $this->getServiceContainer()->getMainConfig()->get( 'EnableSidebarCache' ) );
 	}
 
 	/**
@@ -472,6 +462,11 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	 * leak to the other. SidebarBeforeOutput runs after core's cache lookup,
 	 * so the cached (full) sidebar is filtered again on every build.
 	 *
+	 * UseDatabaseMessages must be on: the test setup turns it off, which
+	 * disables MessageCache and makes Skin::buildSidebar() mark the sidebar
+	 * uncacheable, so the cache would never be hit. A SkinBuildSidebar
+	 * counter proves the later builds are served from the cache.
+	 *
 	 * @covers ::efHideSidebar
 	 */
 	public function testSidebarsForDifferentUsersDoNotLeakWithSidebarCacheEnabled(): void {
@@ -480,8 +475,13 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 		$hashClass = class_exists( 'Wikimedia\\ObjectCache\\HashBagOStuff' )
 			? 'Wikimedia\\ObjectCache\\HashBagOStuff' : 'HashBagOStuff';
 
-		$this->overrideConfigValues( [ 'EnableSidebarCache' => true ] );
+		$this->overrideConfigValues( [ 'EnableSidebarCache' => true, 'UseDatabaseMessages' => true ] );
 		$this->setService( 'MainWANObjectCache', new $wanClass( [ 'cache' => new $hashClass() ] ) );
+
+		$count = 0;
+		$this->setTemporaryHook( 'SkinBuildSidebar', static function ( ...$args ) use ( &$count ) {
+			$count++;
+		} );
 
 		// Registered first, so the full sidebar is what gets cached.
 		$registeredSidebar = $this->stripCoreSpecialPagesItem(
@@ -492,6 +492,7 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 			$this->buildSidebarFor( $this->makeRegisteredUser() )
 		);
 
+		$this->assertSame( 1, $count, 'The sidebar must be served from the cache after the first build' );
 		$this->assertSame( $this->getExpectedAnonSidebar()['navigation'], $anonSidebar['navigation'] );
 		$this->assertSame(
 			[ 'navigation' ],

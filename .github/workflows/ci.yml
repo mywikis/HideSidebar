@@ -164,5 +164,5 @@ jobs:
       - name: Phpunit
         run: |
           FLAGS=""
-          [ "${{ matrix.coverage }}" = "pcov" ] && FLAGS="--coverage-text --coverage-filter extensions/${{ env.EXTNAME }}/includes"
+          [ "${{ matrix.coverage }}" = "pcov" ] && FLAGS="--coverage-text"
           ./vendor/bin/phpunit $FLAGS -- extensions/${{ env.EXTNAME }}/tests/phpunit

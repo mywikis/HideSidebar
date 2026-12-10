@@ -110,11 +110,11 @@ class ExtensionJsonTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * The manifest keeps sidebar caching off as a defensive default. This
-	 * matches core's default; it is not needed for correctness, because
-	 * SidebarBeforeOutput runs after the cache lookup. The value must be a
-	 * plain bool: with manifest_version 1, config values are passed through
-	 * verbatim, so the v2 form { "value": false } would set an array.
+	 * The EnableSidebarCache entry only documents the original author's
+	 * intent. It has no runtime effect: core's own default (false) already
+	 * exists before extensions load and takes precedence, and a wiki's
+	 * LocalSettings value wins. The test only checks that the entry stays a
+	 * plain bool, the valid manifest_version 1 form.
 	 */
 	public function testSidebarCacheIsDisabledByDefault(): void {
 		$manifest = $this->getManifest();
