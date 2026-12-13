@@ -202,4 +202,77 @@ class HideSidebarHooksTest extends MediaWikiUnitTestCase {
 		$this->assertFalse( $parameters[0]->isPassedByReference(), 'The skin must be passed by value' );
 		$this->assertTrue( $parameters[1]->isPassedByReference(), 'The sidebar must be passed by reference' );
 	}
+
+	// ---------------------------------------------------------------
+	// Releases without User::isNamed()
+	// ---------------------------------------------------------------
+
+	/**
+	 * Call the private HideSidebarHooks::shouldHideSidebar().
+	 *
+	 * @param \MediaWiki\User\User|\User|\stdClass $user A User, or a stand-in for
+	 *   an older User class
+	 * @return bool
+	 */
+	private function callShouldHideSidebar( $user ): bool {
+		$method = new ReflectionMethod( HideSidebarHooks::class, 'shouldHideSidebar' );
+		$method->setAccessible( true );
+
+		return $method->invoke( null, $user );
+	}
+
+	/**
+	 * MediaWiki before 1.39 has no User::isNamed() and no temporary
+	 * accounts, so the handler must fall back to isAnon() there.
+	 *
+	 * @covers ::efHideSidebar
+	 * @dataProvider provideUsersWithoutIsNamed
+	 * @param bool $isAnon
+	 */
+	public function testFallsBackToIsAnonWithoutIsNamed( bool $isAnon ): void {
+		$user = new class( $isAnon ) {
+			/** @var bool */
+			private $isAnon;
+
+			/**
+			 * @param bool $isAnon
+			 */
+			public function __construct( bool $isAnon ) {
+				$this->isAnon = $isAnon;
+			}
+
+			/**
+			 * @return bool
+			 */
+			public function isAnon() {
+				return $this->isAnon;
+			}
+		};
+
+		$this->assertSame( $isAnon, $this->callShouldHideSidebar( $user ) );
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public static function provideUsersWithoutIsNamed(): array {
+		return [
+			'logged-out user' => [ true ],
+			'registered user' => [ false ],
+		];
+	}
+
+	/**
+	 * Where isNamed() exists, it decides on its own: a temporary account is
+	 * registered (isAnon() false) but not named, and must be hidden.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testTemporaryAccountIsHiddenWhereIsNamedExists(): void {
+		$user = $this->createMock( self::$userClassName );
+		$user->method( 'isAnon' )->willReturn( false );
+		$user->method( 'isNamed' )->willReturn( false );
+
+		$this->assertTrue( $this->callShouldHideSidebar( $user ) );
+	}
 }
