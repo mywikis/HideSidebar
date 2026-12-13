@@ -1,5 +1,9 @@
 # HideSidebar
-Hides MediaWiki sidebar from anonymous users
+Hides the MediaWiki sidebar from logged-out users and temporary accounts. They see
+a single login link instead; named accounts see the full sidebar.
+
+The link text is the `hidesidebar-login` message, so it is translatable and can be
+changed on-wiki at `MediaWiki:Hidesidebar-login`.
 
 ## Testing
 

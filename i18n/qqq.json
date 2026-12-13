@@ -1,0 +1,9 @@
+{
+  "@metadata": {
+    "authors": [
+      "MyWikis LLC"
+    ]
+  },
+  "hidesidebar-desc": "{{desc|name=HideSidebar|url=https://github.com/mywikis/HideSidebar}}",
+  "hidesidebar-login": "Text of the only sidebar link shown to logged-out users and temporary accounts. The link goes to [[Special:UserLogin]].\n{{Identical|Login}}"
+}
