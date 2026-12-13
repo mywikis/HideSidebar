@@ -122,4 +122,63 @@ class ExtensionJsonTest extends MediaWikiUnitTestCase {
 		$this->assertArrayHasKey( 'EnableSidebarCache', $manifest['config'] );
 		$this->assertSame( false, $manifest['config']['EnableSidebarCache'] );
 	}
+
+	/**
+	 * @param string $code Language code, such as "en" or "qqq"
+	 * @return array Decoded i18n file, without @metadata
+	 */
+	private function getMessages( string $code ): array {
+		$file = self::EXTENSION_DIR . "/i18n/$code.json";
+		$this->assertFileExists( $file );
+
+		$messages = json_decode( file_get_contents( $file ), true );
+		$this->assertIsArray( $messages, "i18n/$code.json must be valid JSON: " . json_last_error_msg() );
+		unset( $messages['@metadata'] );
+
+		return $messages;
+	}
+
+	public function testMessagesDirIsRegistered(): void {
+		$manifest = $this->getManifest();
+
+		$this->assertSame( [ 'HideSidebar' => [ 'i18n' ] ], $manifest['MessagesDirs'] );
+		$this->assertDirectoryExists( self::EXTENSION_DIR . '/i18n' );
+	}
+
+	/**
+	 * The login link's text and the extension description must come from
+	 * messages, so they can be translated.
+	 */
+	public function testUserFacingTextIsTranslatable(): void {
+		$manifest = $this->getManifest();
+		$messages = $this->getMessages( 'en' );
+
+		$this->assertArrayNotHasKey( 'description', $manifest, 'Use descriptionmsg instead' );
+		$this->assertArrayHasKey( $manifest['descriptionmsg'], $messages );
+		$this->assertArrayHasKey( 'hidesidebar-login', $messages );
+		$this->assertNotSame( '', trim( $messages['hidesidebar-login'] ) );
+	}
+
+	/**
+	 * Every English message must be documented for translators in qqq.json,
+	 * and qqq.json must not document messages that do not exist.
+	 */
+	public function testEveryMessageIsDocumented(): void {
+		$en = array_keys( $this->getMessages( 'en' ) );
+		$qqq = array_keys( $this->getMessages( 'qqq' ) );
+		sort( $en );
+		sort( $qqq );
+
+		$this->assertSame( $en, $qqq );
+	}
+
+	/**
+	 * Every message key must carry the extension's prefix, so it cannot
+	 * collide with core or another extension.
+	 */
+	public function testMessageKeysArePrefixed(): void {
+		foreach ( array_keys( $this->getMessages( 'en' ) ) as $key ) {
+			$this->assertStringStartsWith( 'hidesidebar-', $key );
+		}
+	}
 }

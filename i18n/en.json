@@ -1,0 +1,10 @@
+{
+  "@metadata": {
+    "authors": [
+      "Jlerner",
+      "MyWikis LLC"
+    ]
+  },
+  "hidesidebar-desc": "Hides the sidebar from logged-out users and temporary accounts",
+  "hidesidebar-login": "Login"
+}

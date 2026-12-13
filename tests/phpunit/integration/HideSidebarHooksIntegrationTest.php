@@ -16,8 +16,11 @@ use ReflectionMethod;
  *   with the HookContainer.
  * - The anonymous-user path, which builds a real Special:UserLogin URL
  *   through the SpecialPageFactory service.
- * - End-to-end behaviour: a real skin's buildSidebar() output for anonymous
- *   and registered users.
+ * - Temporary accounts, which are registered but must be treated like
+ *   logged-out users.
+ * - The login link's text, which comes from the hidesidebar-login message.
+ * - End-to-end behaviour: a real skin's buildSidebar() output for anonymous,
+ *   temporary, and registered users.
  *
  * @group HideSidebar
  * @group Database
@@ -36,11 +39,15 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	 * any skin being installed.
 	 *
 	 * @param \MediaWiki\User\User|\User $user
+	 * @param string|null $languageCode Interface language; null for the default
 	 * @return \MediaWiki\Skin\Skin|\Skin
 	 */
-	private function makeSkin( $user ) {
+	private function makeSkin( $user, ?string $languageCode = null ) {
 		$context = new \RequestContext();
 		$context->setUser( $user );
+		if ( $languageCode !== null ) {
+			$context->setLanguage( $languageCode );
+		}
 		$context->setTitle(
 			$this->getServiceContainer()->getTitleFactory()->makeTitle( NS_MAIN, 'HideSidebar test' )
 		);
@@ -122,6 +129,35 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	 */
 	private function makeRegisteredUser() {
 		return $this->getTestUser()->getUser();
+	}
+
+	/**
+	 * Turn on temporary accounts, keeping this release's other defaults.
+	 */
+	private function enableTempAccounts(): void {
+		$config = $this->getServiceContainer()->getMainConfig()->get( 'AutoCreateTempUser' );
+		$config['enabled'] = true;
+		$this->overrideConfigValues( [ 'AutoCreateTempUser' => $config ] );
+	}
+
+	/**
+	 * Create a temporary account. Turns temporary accounts on first.
+	 *
+	 * @return \MediaWiki\User\User|\User
+	 */
+	private function makeTempUser() {
+		$this->enableTempAccounts();
+		$requestClass = class_exists( 'MediaWiki\\Request\\FauxRequest' )
+			? 'MediaWiki\\Request\\FauxRequest' : 'FauxRequest';
+
+		$status = $this->getServiceContainer()->getTempUserCreator()->create( null, new $requestClass() );
+		$this->assertTrue( $status->isOK(), 'The temporary account must be created' );
+
+		$user = $status->getUser();
+		$this->assertTrue( $user->isRegistered(), 'A temporary account is a registered user' );
+		$this->assertTrue( $user->isTemp(), 'The account must be a temporary account' );
+
+		return $user;
 	}
 
 	/**
@@ -368,6 +404,91 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 
 		$this->assertTrue( $result );
 		$this->assertSame( $sidebar, $bar );
+	}
+
+	// ---------------------------------------------------------------
+	// Temporary accounts
+	// ---------------------------------------------------------------
+
+	/**
+	 * Temporary accounts are registered, so isAnon() is false for them, but
+	 * they must get the same login-only sidebar as logged-out users.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testTemporaryAccountSidebarIsReplacedWithLoginLink(): void {
+		$skin = $this->makeSkin( $this->makeTempUser() );
+		$bar = $this->getFullSidebar();
+
+		$result = HideSidebarHooks::efHideSidebar( $skin, $bar );
+
+		$this->assertTrue( $result, 'The handler must not abort the hook chain' );
+		$this->assertSame( $this->getExpectedAnonSidebar(), $bar );
+	}
+
+	/**
+	 * Turning temporary accounts on must not hide the sidebar from named
+	 * accounts.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testNamedAccountSidebarIsUnchangedWithTempAccountsEnabled(): void {
+		$this->enableTempAccounts();
+		$sidebar = $this->getFullSidebar();
+		$bar = $sidebar;
+
+		HideSidebarHooks::efHideSidebar( $this->makeSkin( $this->makeRegisteredUser() ), $bar );
+
+		$this->assertSame( $sidebar, $bar );
+	}
+
+	/**
+	 * @covers ::efHideSidebar
+	 */
+	public function testBuildSidebarForTemporaryAccountHasOnlyLoginLink(): void {
+		$sidebar = $this->stripCoreSpecialPagesItem( $this->buildSidebarFor( $this->makeTempUser() ) );
+
+		$this->assertSame( $this->getExpectedAnonSidebar()['navigation'], $sidebar['navigation'] );
+		$this->assertSame(
+			[ 'navigation' ],
+			array_keys( array_filter( $sidebar ) ),
+			'No other sidebar section may have content for temporary accounts'
+		);
+	}
+
+	// ---------------------------------------------------------------
+	// Login link text
+	// ---------------------------------------------------------------
+
+	/**
+	 * The message must be loaded from i18n/en.json, so English wikis keep
+	 * the link text they had before it became translatable.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testLoginLinkTextIsEnglishByDefault(): void {
+		$this->assertTrue( wfMessage( 'hidesidebar-login' )->exists(), 'hidesidebar-login must be registered' );
+
+		$bar = [];
+		HideSidebarHooks::efHideSidebar( $this->makeSkin( $this->makeAnonUser(), 'en' ), $bar );
+
+		$this->assertSame( 'Login', $bar['navigation'][0]['text'] );
+	}
+
+	/**
+	 * The link text must come from the hidesidebar-login message, in the
+	 * user's interface language rather than the wiki's content language. The
+	 * qqx pseudo-language renders every message as its key.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testLoginLinkTextFollowsUserLanguage(): void {
+		$this->overrideConfigValues( [ 'LanguageCode' => 'en' ] );
+		$bar = [];
+
+		HideSidebarHooks::efHideSidebar( $this->makeSkin( $this->makeAnonUser(), 'qqx' ), $bar );
+
+		$this->assertSame( '(hidesidebar-login)', $bar['navigation'][0]['text'] );
 	}
 
 	// ---------------------------------------------------------------
