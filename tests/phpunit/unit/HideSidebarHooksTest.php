@@ -12,9 +12,9 @@ use ReflectionMethod;
  *
  * These tests run without the MediaWiki service container, so they only
  * exercise the code path that needs no services: the one taken for
- * registered users. The anonymous-user path builds a Special:UserLogin title,
- * which needs the SpecialPageFactory service, and is covered by
- * HideSidebarHooksIntegrationTest instead.
+ * named accounts. The path for logged-out users and temporary accounts builds
+ * a Special:UserLogin title, which needs the SpecialPageFactory service, and
+ * is covered by HideSidebarHooksIntegrationTest instead.
  *
  * @coversDefaultClass \HideSidebarHooks
  */
@@ -52,16 +52,21 @@ class HideSidebarHooksTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * Build a Skin mock whose context user reports the given anonymity.
+	 * Build a Skin mock whose context user is (or is not) a named account.
 	 *
-	 * @param bool $isAnon
+	 * isAnon() and isTemp() must not be consulted: isNamed() alone tells
+	 * named accounts apart from logged-out users and temporary accounts.
+	 *
+	 * @param bool $isNamed
 	 * @return \MediaWiki\Skin\Skin|\Skin
 	 */
-	private function makeSkin( bool $isAnon ) {
+	private function makeSkin( bool $isNamed ) {
 		$user = $this->createMock( self::$userClassName );
 		$user->expects( $this->once() )
-			->method( 'isAnon' )
-			->willReturn( $isAnon );
+			->method( 'isNamed' )
+			->willReturn( $isNamed );
+		$user->expects( $this->never() )->method( 'isAnon' );
+		$user->expects( $this->never() )->method( 'isTemp' );
 
 		$skin = $this->createMock( self::$skinClassName );
 		$skin->expects( $this->once() )
@@ -85,9 +90,22 @@ class HideSidebarHooksTest extends MediaWikiUnitTestCase {
 	public function testRegisteredUserSidebarIsUnchanged( array $sidebar ): void {
 		$bar = $sidebar;
 
-		HideSidebarHooks::efHideSidebar( $this->makeSkin( false ), $bar );
+		HideSidebarHooks::efHideSidebar( $this->makeSkin( true ), $bar );
 
 		$this->assertSame( $sidebar, $bar );
+	}
+
+	/**
+	 * A named account must not trigger the login link's message lookup.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testRegisteredUserDoesNotLoadLoginMessage(): void {
+		$skin = $this->makeSkin( true );
+		$skin->expects( $this->never() )->method( 'msg' );
+		$bar = [];
+
+		HideSidebarHooks::efHideSidebar( $skin, $bar );
 	}
 
 	/**
@@ -137,19 +155,19 @@ class HideSidebarHooksTest extends MediaWikiUnitTestCase {
 	public function testRegisteredUserReturnsTrue(): void {
 		$bar = [ 'navigation' => [] ];
 
-		$this->assertTrue( HideSidebarHooks::efHideSidebar( $this->makeSkin( false ), $bar ) );
+		$this->assertTrue( HideSidebarHooks::efHideSidebar( $this->makeSkin( true ), $bar ) );
 	}
 
 	/**
 	 * The user must come from the skin's own context, not from a global.
-	 * makeSkin() expects getUser() and isAnon() to be called once each.
+	 * makeSkin() expects getUser() and isNamed() to be called once each.
 	 *
 	 * @covers ::efHideSidebar
 	 */
 	public function testUserIsTakenFromSkinContext(): void {
 		$bar = [];
 
-		HideSidebarHooks::efHideSidebar( $this->makeSkin( false ), $bar );
+		HideSidebarHooks::efHideSidebar( $this->makeSkin( true ), $bar );
 	}
 
 	// ---------------------------------------------------------------

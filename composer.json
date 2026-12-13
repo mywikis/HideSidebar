@@ -1,6 +1,6 @@
 {
 	"name": "mywikis/hidesidebar",
-	"description": "Hides the MediaWiki sidebar from anonymous users.",
+	"description": "Hides the MediaWiki sidebar from logged-out users and temporary accounts.",
 	"type": "mediawiki-extension",
 	"license": "GPL-2.0-only",
 	"require": {

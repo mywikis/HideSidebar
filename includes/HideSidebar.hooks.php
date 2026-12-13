@@ -6,7 +6,7 @@ class HideSidebarHooks {
 	 * Sidebar sections that core fills in itself, outside MediaWiki:Sidebar.
 	 *
 	 * Core adds these to the sidebar just before SidebarBeforeOutput runs.
-	 * They are kept for anonymous users, as they were when the extension
+	 * They are kept for logged-out users, as they were when the extension
 	 * used the SkinBuildSidebar hook (2.1.1 and earlier), which ran before
 	 * core added them. Skins also rely on them: Minerva Neue passes
 	 * $sidebar['TOOLBOX'] to an array-typed parameter, so a sidebar without
@@ -16,7 +16,8 @@ class HideSidebarHooks {
 
 	/**
 	 * Replace the wiki's own sidebar links with a single login link for
-	 * anonymous users, keeping the Tools and Languages sections.
+	 * logged-out users and temporary accounts, keeping the Tools and
+	 * Languages sections.
 	 *
 	 * Handler for the SidebarBeforeOutput hook.
 	 *
@@ -25,14 +26,13 @@ class HideSidebarHooks {
 	 * @return bool
 	 */
 	public static function efHideSidebar( $skin, &$bar ) {
-		// Hide sidebar for anonymous users
-		if ( $skin->getUser()->isAnon() ) {
+		if ( self::shouldHideSidebar( $skin->getUser() ) ) {
 			// "Userlogin" is the canonical special page name. Other spellings
 			// still resolve, but make MediaWiki log a case-mismatch warning.
 			$url = SpecialPage::getTitleFor( 'Userlogin' )->getLocalUrl();
 			$hidden = [];
 			$hidden['navigation'][] = [
-				'text'   => 'Login',
+				'text'   => $skin->msg( 'hidesidebar-login' )->text(),
 				'href'   => $url,
 				'id'     => 'n-login',
 				'active' => '',
@@ -46,5 +46,18 @@ class HideSidebarHooks {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Whether the sidebar must be hidden from the given user: true for
+	 * logged-out users and for temporary accounts, false for named accounts.
+	 *
+	 * @param User $user
+	 * @return bool
+	 */
+	private static function shouldHideSidebar( $user ): bool {
+		// User::isNamed() is false for both logged-out users and temporary
+		// accounts. isAnon() would let temporary accounts through.
+		return !$user->isNamed();
 	}
 }
