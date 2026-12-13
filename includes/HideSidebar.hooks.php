@@ -56,8 +56,15 @@ class HideSidebarHooks {
 	 * @return bool
 	 */
 	private static function shouldHideSidebar( $user ): bool {
-		// User::isNamed() is false for both logged-out users and temporary
-		// accounts. isAnon() would let temporary accounts through.
-		return !$user->isNamed();
+		// User::isNamed() (MediaWiki 1.39+) is false for both logged-out users
+		// and temporary accounts. isAnon() alone would let temporary accounts
+		// through.
+		if ( method_exists( $user, 'isNamed' ) ) {
+			return !$user->isNamed();
+		}
+
+		// Releases before 1.39 have no temporary accounts, so every
+		// registered user there is a named account.
+		return $user->isAnon();
 	}
 }
