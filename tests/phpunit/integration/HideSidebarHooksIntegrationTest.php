@@ -32,20 +32,21 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	/**
 	 * Build a real skin whose context carries the given user.
 	 *
-	 * The "fallback" skin ships with core, so the test does not depend on
-	 * any skin being installed.
+	 * The default "fallback" skin ships with core, so most tests do not
+	 * depend on any skin being installed.
 	 *
 	 * @param \MediaWiki\User\User|\User $user
+	 * @param string $skinName
 	 * @return \MediaWiki\Skin\Skin|\Skin
 	 */
-	private function makeSkin( $user ) {
+	private function makeSkin( $user, string $skinName = 'fallback' ) {
 		$context = new \RequestContext();
 		$context->setUser( $user );
 		$context->setTitle(
 			$this->getServiceContainer()->getTitleFactory()->makeTitle( NS_MAIN, 'HideSidebar test' )
 		);
 
-		$skin = $this->getServiceContainer()->getSkinFactory()->makeSkin( 'fallback' );
+		$skin = $this->getServiceContainer()->getSkinFactory()->makeSkin( $skinName );
 		$skin->setContext( $context );
 		$context->setSkin( $skin );
 
@@ -125,12 +126,15 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * The sidebar the extension must leave for anonymous users.
+	 * The sidebar the extension must leave for anonymous users: the login
+	 * link, followed by the Tools and Languages sections of the sidebar the
+	 * skin built, unchanged.
 	 *
+	 * @param array $sidebar The sidebar the skin built
 	 * @return array
 	 */
-	private function getExpectedAnonSidebar(): array {
-		return [
+	private function getExpectedAnonSidebar( array $sidebar = [] ): array {
+		$expected = [
 			'navigation' => [
 				[
 					'text' => 'Login',
@@ -140,6 +144,13 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 				],
 			],
 		];
+		foreach ( [ 'TOOLBOX', 'LANGUAGES' ] as $section ) {
+			if ( array_key_exists( $section, $sidebar ) ) {
+				$expected[$section] = $sidebar[$section];
+			}
+		}
+
+		return $expected;
 	}
 
 	/**
@@ -257,8 +268,8 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	// ---------------------------------------------------------------
 
 	/**
-	 * Anonymous users must get a sidebar that holds only a login link,
-	 * whatever the skin built.
+	 * Anonymous users must get a sidebar whose only link of the wiki's own
+	 * is the login link, whatever the skin built. Tools and Languages stay.
 	 *
 	 * @covers ::efHideSidebar
 	 * @dataProvider provideSidebarsForAnon
@@ -270,7 +281,7 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 		$result = HideSidebarHooks::efHideSidebar( $this->makeSkin( $this->makeAnonUser() ), $bar );
 
 		$this->assertTrue( $result, 'The handler must not abort the hook chain' );
-		$this->assertSame( $this->getExpectedAnonSidebar(), $bar );
+		$this->assertSame( $this->getExpectedAnonSidebar( $sidebar ), $bar );
 	}
 
 	/**
@@ -294,6 +305,11 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 				'TOOLBOX' => [ 'print' => [ 'text' => 'Printable version' ] ],
 				'LANGUAGES' => [ [ 'text' => 'Deutsch', 'href' => '//de.example.org/' ] ],
 			] ],
+			'empty toolbox and languages' => [ [
+				'navigation' => [ [ 'text' => 'Main page', 'href' => '/wiki/Main_Page' ] ],
+				'TOOLBOX' => [],
+				'LANGUAGES' => [],
+			] ],
 		];
 	}
 
@@ -309,7 +325,7 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 
 		HideSidebarHooks::efHideSidebar( $this->makeSkin( $this->makeAnonUser( $ip ) ), $bar );
 
-		$this->assertSame( $this->getExpectedAnonSidebar(), $bar );
+		$this->assertSame( $this->getExpectedAnonSidebar( $this->getFullSidebar() ), $bar );
 	}
 
 	/**
@@ -387,7 +403,7 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 
 		$this->getServiceContainer()->getHookContainer()->run( 'SidebarBeforeOutput', [ $skin, &$bar ] );
 
-		$this->assertSame( $this->getExpectedAnonSidebar(), $bar );
+		$this->assertSame( $this->getExpectedAnonSidebar( $this->getFullSidebar() ), $bar );
 	}
 
 	/**
@@ -408,8 +424,9 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	// ---------------------------------------------------------------
 
 	/**
-	 * A real skin must build a sidebar with only the login link for
-	 * anonymous users.
+	 * A real skin must build a sidebar whose only link of the wiki's own is
+	 * the login link for anonymous users, followed by core's Tools and
+	 * Languages sections.
 	 *
 	 * @covers ::efHideSidebar
 	 */
@@ -418,9 +435,58 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 
 		$this->assertSame( $this->getExpectedAnonSidebar()['navigation'], $sidebar['navigation'] );
 		$this->assertSame(
-			[ 'navigation' ],
-			array_keys( array_filter( $sidebar ) ),
-			'No other sidebar section may have content for anonymous users'
+			[ 'navigation', 'TOOLBOX', 'LANGUAGES' ],
+			array_keys( $sidebar ),
+			'Anonymous users must get only the login link, Tools and Languages'
+		);
+	}
+
+	/**
+	 * Tools and Languages are built by core, not by MediaWiki:Sidebar, and
+	 * must reach anonymous users exactly as core built them. Version 2.1.2
+	 * dropped both on every skin.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testBuildSidebarForAnonymousUserKeepsToolsAndLanguages(): void {
+		$sidebar = $this->buildSidebarFor( $this->makeAnonUser() );
+
+		$this->clearHook( 'SidebarBeforeOutput' );
+		$unfiltered = $this->buildSidebarFor( $this->makeAnonUser() );
+
+		$this->assertArrayHasKey( 'TOOLBOX', $sidebar, 'Anonymous users must keep the Tools section' );
+		$this->assertArrayHasKey( 'LANGUAGES', $sidebar, 'Anonymous users must keep the Languages section' );
+		$this->assertNotEmpty( $unfiltered['TOOLBOX'], 'Core must build a non-empty Tools section' );
+		$this->assertSame( $unfiltered['TOOLBOX'], $sidebar['TOOLBOX'] );
+		$this->assertSame( $unfiltered['LANGUAGES'], $sidebar['LANGUAGES'] );
+	}
+
+	/**
+	 * Minerva Neue passes $sidebar['TOOLBOX'] to an array-typed parameter
+	 * when it builds the page actions of an article. Version 2.1.2 removed
+	 * that section, so every article viewed while logged out on Minerva
+	 * failed with a TypeError.
+	 *
+	 * Skipped unless the MinervaNeue skin is installed; CI installs it.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testMinervaRendersArticleForAnonymousUser(): void {
+		if ( !\ExtensionRegistry::getInstance()->isLoaded( 'MinervaNeue' ) ) {
+			$this->markTestSkipped( 'The MinervaNeue skin is not installed' );
+		}
+
+		$skin = $this->makeSkin( $this->makeAnonUser(), 'minerva' );
+		$data = $skin->getTemplateData();
+
+		$this->assertIsArray(
+			$data['data-minerva-page-actions'],
+			'Minerva must build the page actions of an article for anonymous users'
+		);
+		$this->assertSame(
+			'n-login',
+			$skin->buildSidebar()['navigation'][0]['id'],
+			'The sidebar must still be hidden on Minerva'
 		);
 	}
 
@@ -495,9 +561,9 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( 1, $count, 'The sidebar must be served from the cache after the first build' );
 		$this->assertSame( $this->getExpectedAnonSidebar()['navigation'], $anonSidebar['navigation'] );
 		$this->assertSame(
-			[ 'navigation' ],
-			array_keys( array_filter( $anonSidebar ) ),
-			'No other sidebar section may have content for anonymous users'
+			[ 'navigation', 'TOOLBOX', 'LANGUAGES' ],
+			array_keys( $anonSidebar ),
+			'Anonymous users must get only the login link, Tools and Languages'
 		);
 		$this->assertContains(
 			'n-mainpage-description',

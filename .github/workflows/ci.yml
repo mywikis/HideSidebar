@@ -151,6 +151,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: extensions/${{ env.EXTNAME }}
+      - name: Setup MinervaNeue
+        # Minerva Neue reads the sidebar's Tools section while rendering an article,
+        # so the integration tests render it for an anonymous user.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: wikimedia/mediawiki-skins-MinervaNeue
+          ref: ${{ matrix.mediawiki }}
+          path: skins/MinervaNeue
       - name: Setup Composer
         # Don't block insecure packages because MediaWiki might be using outdated dependencies, which shouldn't block the extension's pipelines from running
         run: |
