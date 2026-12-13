@@ -83,11 +83,19 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	 * @return array
 	 */
 	private function buildSidebarFor( $user ): array {
+		$this->ignoreCoreSpecialPagesDeprecation();
+
+		return $this->makeSkin( $user )->buildSidebar();
+	}
+
+	/**
+	 * Silence the deprecation MediaWiki 1.44 raises from its own
+	 * appendSpecialPagesLinkIfAbsent() whenever a skin builds its sidebar.
+	 */
+	private function ignoreCoreSpecialPagesDeprecation(): void {
 		if ( $this->coreAppendsSpecialPagesLink() && method_exists( $this, 'filterDeprecated' ) ) {
 			$this->filterDeprecated( '/appendSpecialPagesLinkIfAbsent/' );
 		}
-
-		return $this->makeSkin( $user )->buildSidebar();
 	}
 
 	/**
@@ -476,6 +484,7 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 			$this->markTestSkipped( 'The MinervaNeue skin is not installed' );
 		}
 
+		$this->ignoreCoreSpecialPagesDeprecation();
 		$skin = $this->makeSkin( $this->makeAnonUser(), 'minerva' );
 		$data = $skin->getTemplateData();
 
