@@ -32,20 +32,21 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	/**
 	 * Build a real skin whose context carries the given user.
 	 *
-	 * The "fallback" skin ships with core, so the test does not depend on
-	 * any skin being installed.
+	 * The default "fallback" skin ships with core, so most tests do not
+	 * depend on any skin being installed.
 	 *
 	 * @param \MediaWiki\User\User|\User $user
+	 * @param string $skinName
 	 * @return \MediaWiki\Skin\Skin|\Skin
 	 */
-	private function makeSkin( $user ) {
+	private function makeSkin( $user, string $skinName = 'fallback' ) {
 		$context = new \RequestContext();
 		$context->setUser( $user );
 		$context->setTitle(
 			$this->getServiceContainer()->getTitleFactory()->makeTitle( NS_MAIN, 'HideSidebar test' )
 		);
 
-		$skin = $this->getServiceContainer()->getSkinFactory()->makeSkin( 'fallback' );
+		$skin = $this->getServiceContainer()->getSkinFactory()->makeSkin( $skinName );
 		$skin->setContext( $context );
 		$context->setSkin( $skin );
 
@@ -82,11 +83,19 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 	 * @return array
 	 */
 	private function buildSidebarFor( $user ): array {
+		$this->ignoreCoreSpecialPagesDeprecation();
+
+		return $this->makeSkin( $user )->buildSidebar();
+	}
+
+	/**
+	 * Silence the deprecation MediaWiki 1.44 raises from its own
+	 * appendSpecialPagesLinkIfAbsent() whenever a skin builds its sidebar.
+	 */
+	private function ignoreCoreSpecialPagesDeprecation(): void {
 		if ( $this->coreAppendsSpecialPagesLink() && method_exists( $this, 'filterDeprecated' ) ) {
 			$this->filterDeprecated( '/appendSpecialPagesLinkIfAbsent/' );
 		}
-
-		return $this->makeSkin( $user )->buildSidebar();
 	}
 
 	/**
@@ -139,6 +148,8 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 					'active' => '',
 				],
 			],
+			'TOOLBOX' => [],
+			'LANGUAGES' => [],
 		];
 	}
 
@@ -321,6 +332,69 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 			'IPv4 public' => [ '203.0.113.7' ],
 			'IPv6' => [ '2001:db8::1' ],
 		];
+	}
+
+	/**
+	 * Minerva Neue passes $sidebar['TOOLBOX'] to an array-typed parameter
+	 * when it builds the page actions of an article. Version 2.1.2 removed
+	 * that section, so every article viewed while logged out on Minerva
+	 * failed with a TypeError.
+	 *
+	 * Skipped unless the MinervaNeue skin is installed; CI installs it.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testMinervaRendersArticleForAnonymousUser(): void {
+		if ( !\ExtensionRegistry::getInstance()->isLoaded( 'MinervaNeue' ) ) {
+			$this->markTestSkipped( 'The MinervaNeue skin is not installed' );
+		}
+
+		$this->ignoreCoreSpecialPagesDeprecation();
+		$skin = $this->makeSkin( $this->makeAnonUser(), 'minerva' );
+		$data = $skin->getTemplateData();
+
+		$this->assertIsArray(
+			$data['data-minerva-page-actions'],
+			'Minerva must build the page actions of an article for anonymous users'
+		);
+		$sidebar = $skin->buildSidebar();
+		$this->assertSame( 'n-login', $sidebar['navigation'][0]['id'], 'The sidebar must still be hidden on Minerva' );
+		$this->assertSame( [], $sidebar['TOOLBOX'], 'Minerva must get an empty Tools section' );
+	}
+
+	/**
+	 * Core adds the TOOLBOX and LANGUAGES sections before SidebarBeforeOutput
+	 * runs, and skins may read them without checking that they exist. Minerva
+	 * Neue passes $sidebar['TOOLBOX'] to a method that requires an array, so
+	 * dropping the key throws a TypeError for anonymous users. The sections
+	 * must stay present, as empty arrays.
+	 *
+	 * @covers ::efHideSidebar
+	 * @dataProvider provideSidebarsForAnon
+	 * @param array $sidebar
+	 */
+	public function testAnonymousUserSidebarKeepsEmptyCoreSections( array $sidebar ): void {
+		$bar = $sidebar;
+
+		HideSidebarHooks::efHideSidebar( $this->makeSkin( $this->makeAnonUser() ), $bar );
+
+		$this->assertArrayHasKey( 'TOOLBOX', $bar );
+		$this->assertSame( [], $bar['TOOLBOX'] );
+		$this->assertArrayHasKey( 'LANGUAGES', $bar );
+		$this->assertSame( [], $bar['LANGUAGES'] );
+	}
+
+	/**
+	 * Through a real skin, the anonymous sidebar must still carry the TOOLBOX
+	 * and LANGUAGES keys, empty, for skins that read them directly.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testBuildSidebarForAnonymousUserKeepsEmptyCoreSections(): void {
+		$sidebar = $this->buildSidebarFor( $this->makeAnonUser() );
+
+		$this->assertSame( [], $sidebar['TOOLBOX'] ?? null, 'TOOLBOX must be present and empty' );
+		$this->assertSame( [], $sidebar['LANGUAGES'] ?? null, 'LANGUAGES must be present and empty' );
 	}
 
 	/**

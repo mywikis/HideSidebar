@@ -9,7 +9,9 @@ HideSidebar's tests run inside a MediaWiki installation, the same way CI runs th
   - `ExtensionJsonTest`: structure checks on `extension.json` (hook name, autoload paths, config entry form).
 - `tests/phpunit/integration/`: tests under the real service container (`MediaWikiIntegrationTestCase`).
   - `HideSidebarHooksIntegrationTest`: hook registration, the anonymous-user path with a real
-    `Special:UserLogin` URL, the hook run through `HookContainer`, and `Skin::buildSidebar()` end to end.
+    `Special:UserLogin` URL, the hook run through `HookContainer`, `Skin::buildSidebar()` end to end, and
+    rendering an article on Minerva Neue for an anonymous user. The Minerva test is skipped unless the
+    MinervaNeue skin is installed; CI installs it in the PHPUnit job.
 
 ## Running locally
 
