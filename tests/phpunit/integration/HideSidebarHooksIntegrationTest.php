@@ -139,6 +139,8 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 					'active' => '',
 				],
 			],
+			'TOOLBOX' => [],
+			'LANGUAGES' => [],
 		];
 	}
 
@@ -321,6 +323,41 @@ class HideSidebarHooksIntegrationTest extends MediaWikiIntegrationTestCase {
 			'IPv4 public' => [ '203.0.113.7' ],
 			'IPv6' => [ '2001:db8::1' ],
 		];
+	}
+
+	/**
+	 * Core adds the TOOLBOX and LANGUAGES sections before SidebarBeforeOutput
+	 * runs, and skins may read them without checking that they exist. Minerva
+	 * Neue passes $sidebar['TOOLBOX'] to a method that requires an array, so
+	 * dropping the key throws a TypeError for anonymous users. The sections
+	 * must stay present, as empty arrays.
+	 *
+	 * @covers ::efHideSidebar
+	 * @dataProvider provideSidebarsForAnon
+	 * @param array $sidebar
+	 */
+	public function testAnonymousUserSidebarKeepsEmptyCoreSections( array $sidebar ): void {
+		$bar = $sidebar;
+
+		HideSidebarHooks::efHideSidebar( $this->makeSkin( $this->makeAnonUser() ), $bar );
+
+		$this->assertArrayHasKey( 'TOOLBOX', $bar );
+		$this->assertSame( [], $bar['TOOLBOX'] );
+		$this->assertArrayHasKey( 'LANGUAGES', $bar );
+		$this->assertSame( [], $bar['LANGUAGES'] );
+	}
+
+	/**
+	 * Through a real skin, the anonymous sidebar must still carry the TOOLBOX
+	 * and LANGUAGES keys, empty, for skins that read them directly.
+	 *
+	 * @covers ::efHideSidebar
+	 */
+	public function testBuildSidebarForAnonymousUserKeepsEmptyCoreSections(): void {
+		$sidebar = $this->buildSidebarFor( $this->makeAnonUser() );
+
+		$this->assertSame( [], $sidebar['TOOLBOX'] ?? null, 'TOOLBOX must be present and empty' );
+		$this->assertSame( [], $sidebar['LANGUAGES'] ?? null, 'LANGUAGES must be present and empty' );
 	}
 
 	/**
